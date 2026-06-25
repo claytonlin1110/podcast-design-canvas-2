@@ -635,7 +635,11 @@
       });
     }
 
-    const view = el("div", { class: "workspace-root" }, header, actions, listEl);
+    const view = el("div", { class: "workspace-root" }, header, actions);
+    if (CTG) {
+      view.appendChild(renderCreatorTemplatesHub(null, "library"));
+    }
+    view.appendChild(listEl);
     root.appendChild(view);
   }
 
@@ -1482,11 +1486,8 @@
     speakersCard.appendChild(addButton);
     form.appendChild(speakersCard);
 
-    if (TM) {
-      const saved = TM.listTemplates(templateStore);
-      if (saved.length) {
-        form.appendChild(renderSavedTemplatesCard(saved, null));
-      }
+    if (TM || CTG) {
+      form.appendChild(renderCreatorTemplatesHub(null, "setup"));
     }
 
     if (activeShowId) {
@@ -2075,11 +2076,8 @@
     });
     view.appendChild(el("div", { class: "actions workspace-actions" }, editSetup));
 
-    if (TM) {
-      const saved = TM.listTemplates(templateStore);
-      if (saved.length) {
-        view.appendChild(renderSavedTemplatesCard(saved, summary));
-      }
+    if (TM || CTG) {
+      view.appendChild(renderCreatorTemplatesHub(summary, "workspace"));
     }
 
     root.appendChild(view);
@@ -2727,52 +2725,181 @@
     view.scrollIntoView({ block: "start" });
   }
 
-  function renderSavedTemplatesCard(saved, summary, returnTo) {
-    const card = el("section", { class: "card template-picker template-library" }, el("h3", {}, "Show template library"));
-    const headerActions = el("div", { class: "template-library-actions" });
-    if (CTG) {
-      const galleryButton = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Browse creator gallery");
-      galleryButton.addEventListener("click", () => {
-        renderCreatorGallery(summary, returnTo);
-      });
-      headerActions.appendChild(galleryButton);
+  function galleryEpisodeSummary(summary) {
+    if (summary) {
+      return summary;
     }
-    card.appendChild(
-      el("p", { class: "hint" }, "Pick a saved layout and style — your current episode speakers stay assigned. Publish layouts to the creator gallery for other shows."),
+    if (workspaceSummaryCache) {
+      return workspaceSummaryCache;
+    }
+    if (state && trimValue(state.episodeName)) {
+      return ES.summarize(state);
+    }
+    const draft = ES.createDraft();
+    draft.episodeName = "Preview episode";
+    return ES.summarize(draft);
+  }
+
+  function trimValue(value) {
+    return typeof value === "string" ? value.trim() : "";
+  }
+
+  function galleryBackTarget(returnTo, episodeSummary) {
+    if (returnTo === "library") {
+      renderShowLibrary();
+      return;
+    }
+    if (returnTo === "style") {
+      renderStyle(episodeSummary);
+      return;
+    }
+    if (returnTo === "workspace" || workspaceSummaryCache) {
+      renderWorkspace(episodeSummary);
+      return;
+    }
+    renderSetup();
+  }
+
+  function renderCreatorTemplatesHub(summary, returnTo) {
+    if (!CTG && !TM) {
+      return null;
+    }
+    const episodeSummary = galleryEpisodeSummary(summary);
+    const saved = TM ? TM.listTemplates(templateStore) : [];
+    const listings = CTG ? CTG.listListings(galleryStore) : [];
+
+    const hub = el("section", {
+      class: "card creator-templates-hub",
+      id: "creator-templates-hub",
+    });
+    hub.appendChild(
+      el("div", { class: "creator-templates-hub-head" },
+        el("h2", {}, "Saved templates & creator gallery"),
+        el("p", { class: "hint" },
+          "Publish a saved layout with name, description, style tags, and preview image. Browse the gallery on any episode or show and apply frames, captions, overlays, and brand styling.",
+        ),
+      ),
     );
-    if (headerActions.childNodes.length) {
-      card.appendChild(headerActions);
+
+    const hubActions = el("div", { class: "creator-templates-hub-actions" });
+    if (CTG) {
+      const browseButton = el("button", { type: "button", class: "btn-primary" }, "Open creator template gallery");
+      browseButton.addEventListener("click", () => {
+        renderCreatorGallery(episodeSummary, returnTo);
+      });
+      hubActions.appendChild(browseButton);
+
+      const publishButton = el("button", { type: "button", class: "btn-secondary" }, "Publish saved layout");
+      publishButton.addEventListener("click", () => {
+        renderGalleryPublishPicker(episodeSummary, returnTo);
+      });
+      hubActions.appendChild(publishButton);
     }
-    const list = el("div", { class: "template-list" });
-    saved.forEach((item) => {
-      const row = el(
-        "div",
-        { class: `template-row${activeTemplateId === item.id ? " active" : ""}` },
-        el("span", { class: "template-row-name" }, item.name),
-        el(
-          "span",
-          { class: "template-row-meta" },
-          `${item.presetName || "Custom"} · ${item.titleText || "Untitled"}`,
+    hub.appendChild(hubActions);
+
+    hub.appendChild(
+      el("p", { class: "creator-templates-hub-meta" },
+        `${saved.length} saved layout${saved.length === 1 ? "" : "s"} · ${listings.length} published in gallery`,
+      ),
+    );
+
+    if (saved.length) {
+      const privateSection = el("div", { class: "creator-private-templates" });
+      privateSection.appendChild(el("h3", {}, "Your saved layouts"));
+      const list = el("div", { class: "template-list" });
+      saved.forEach((item) => {
+        const row = el(
+          "div",
+          { class: `template-row${activeTemplateId === item.id ? " active" : ""}` },
+          el("span", { class: "template-row-name" }, item.name),
+          el(
+            "span",
+            { class: "template-row-meta" },
+            `${item.presetName || "Custom"} · ${item.titleText || "Untitled"}`,
+          ),
+        );
+        const rowActions = el("div", { class: "template-row-actions" });
+        const useButton = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Use on episode");
+        useButton.addEventListener("click", () => {
+          applySavedTemplate(item.id, episodeSummary, { returnTo: returnTo });
+        });
+        rowActions.appendChild(useButton);
+        if (CTG) {
+          const publishRowButton = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Publish to gallery");
+          publishRowButton.addEventListener("click", () => {
+            renderGalleryPublish(item.id, episodeSummary, returnTo);
+          });
+          rowActions.appendChild(publishRowButton);
+        }
+        row.appendChild(rowActions);
+        list.appendChild(row);
+      });
+      privateSection.appendChild(list);
+      hub.appendChild(privateSection);
+    } else {
+      hub.appendChild(
+        el("p", { class: "hint creator-private-empty" },
+          "No private saved layouts yet. Finish style and canvas editing, save a show template, then publish it here.",
         ),
       );
-      const rowActions = el("div", { class: "template-row-actions" });
-      const useButton = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Use");
-      useButton.addEventListener("click", () => {
-        applySavedTemplate(item.id, summary, { returnTo: returnTo });
-      });
-      rowActions.appendChild(useButton);
-      if (CTG) {
-        const publishButton = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Publish");
-        publishButton.addEventListener("click", () => {
-          renderGalleryPublish(item.id, summary, returnTo);
+    }
+
+    return hub;
+  }
+
+  function renderGalleryPublishPicker(summary, returnTo) {
+    if (!CTG || !TM) {
+      return;
+    }
+    const episodeSummary = galleryEpisodeSummary(summary);
+    const saved = TM.listTemplates(templateStore);
+    root.innerHTML = "";
+    setStep("Creator gallery · Choose layout to publish");
+
+    const view = el("div", { class: "gallery-step" });
+    view.appendChild(
+      el("div", { class: "workspace-head" },
+        el("p", { class: "eyebrow" }, "Creator gallery"),
+        el("h2", {}, "Choose a saved layout to publish"),
+        el("p", { class: "hint" }, "Pick one of your private saved layouts to list in the creator template gallery."),
+      ),
+    );
+
+    if (!saved.length) {
+      view.appendChild(
+        el("section", { class: "card gallery-empty-card" },
+          el("h3", {}, "Save a layout first"),
+          el("p", { class: "hint" }, "Customize a style in the canvas editor, save it as a show template, then return here to publish it for other creators."),
+        ),
+      );
+    } else {
+      const list = el("div", { class: "template-list" });
+      saved.forEach((item) => {
+        const row = el(
+          "button",
+          { type: "button", class: "gallery-publish-picker-row" },
+          el("span", { class: "template-row-name" }, item.name),
+          el(
+            "span",
+            { class: "template-row-meta" },
+            `${item.presetName || "Custom"} · ${item.titleText || "Untitled"}`,
+          ),
+        );
+        row.addEventListener("click", () => {
+          renderGalleryPublish(item.id, episodeSummary, returnTo);
         });
-        rowActions.appendChild(publishButton);
-      }
-      row.appendChild(rowActions);
-      list.appendChild(row);
-    });
-    card.appendChild(list);
-    return card;
+        list.appendChild(row);
+      });
+      view.appendChild(el("section", { class: "card" }, el("h3", {}, "Saved layouts"), list));
+    }
+
+    const actions = el("div", { class: "workspace-actions setup-actions" });
+    const back = el("button", { type: "button", class: "btn-secondary" }, "← Back");
+    back.addEventListener("click", () => galleryBackTarget(returnTo, episodeSummary));
+    actions.appendChild(back);
+    view.appendChild(actions);
+    root.appendChild(view);
+    view.scrollIntoView({ block: "start" });
   }
 
   function renderGalleryPublish(templateId, summary, returnTo) {
@@ -2786,7 +2913,7 @@
     }
     root.innerHTML = "";
     setStep("Creator gallery · Publish template");
-    const episodeSummary = summary || ES.summarize(state);
+    const episodeSummary = galleryEpisodeSummary(summary);
     const kit = getActiveBrandKit();
     const previewImage = CTG.buildPreviewImage(template.canvas, kit);
 
@@ -2866,15 +2993,7 @@
       renderCreatorGallery(episodeSummary, returnTo);
     });
     const back = el("button", { type: "button", class: "btn-secondary" }, "← Back");
-    back.addEventListener("click", () => {
-      if (returnTo === "style") {
-        renderStyle(episodeSummary);
-      } else if (summary) {
-        renderWorkspace(episodeSummary);
-      } else {
-        renderSetup();
-      }
-    });
+    back.addEventListener("click", () => galleryBackTarget(returnTo, episodeSummary));
     actions.appendChild(back);
     actions.appendChild(publishButton);
     view.appendChild(actions);
@@ -2888,7 +3007,7 @@
     }
     root.innerHTML = "";
     setStep("Creator gallery · Browse templates");
-    const episodeSummary = summary || ES.summarize(state);
+    const episodeSummary = galleryEpisodeSummary(summary);
     const listings = CTG.listListings(galleryStore);
     if (!selectedGalleryListingId && listings.length) {
       selectedGalleryListingId = listings[0].id;
@@ -2897,17 +3016,32 @@
     const view = el("div", { class: "gallery-step" });
     view.appendChild(
       el("div", { class: "workspace-head" },
-        el("p", { class: "eyebrow" }, "Creator gallery"),
-        el("h2", {}, "Browse creator templates"),
-        el("p", { class: "hint" }, "Preview how each published layout looks on your current episode, then apply frames, captions, overlays, and brand styling."),
+        el("p", { class: "eyebrow" }, "Creator template gallery"),
+        el("h2", {}, "Browse, preview, and apply published layouts"),
+        el("p", { class: "hint" }, `Preview each listing on ${episodeSummary.episodeName || "your episode"}, then apply frames, captions, overlays, and brand styling.`),
       ),
     );
 
+    const headerActions = el("div", { class: "creator-gallery-screen-actions" });
+    const publishHeaderButton = el("button", { type: "button", class: "btn-secondary" }, "Publish saved layout");
+    publishHeaderButton.addEventListener("click", () => {
+      renderGalleryPublishPicker(episodeSummary, returnTo);
+    });
+    headerActions.appendChild(publishHeaderButton);
+    view.appendChild(headerActions);
+
     if (!listings.length) {
+      const emptyActions = el("div", { class: "creator-gallery-empty-actions" });
+      const publishEmptyButton = el("button", { type: "button", class: "btn-primary" }, "Publish your first layout →");
+      publishEmptyButton.addEventListener("click", () => {
+        renderGalleryPublishPicker(episodeSummary, returnTo);
+      });
+      emptyActions.appendChild(publishEmptyButton);
       view.appendChild(
         el("section", { class: "card gallery-empty-card" },
           el("h3", {}, "No gallery templates yet"),
-          el("p", { class: "hint" }, "Publish one of your saved show templates to share a layout with other creators."),
+          el("p", { class: "hint" }, "Publish one of your saved show templates with a name, description, style tags, and preview image."),
+          emptyActions,
         ),
       );
     } else {
@@ -2936,7 +3070,7 @@
       layout.appendChild(listCard);
 
       const selected = CTG.getListing(galleryStore, selectedGalleryListingId);
-      const previewCard = el("section", { class: "card gallery-detail-card" }, el("h3", {}, "Episode preview"));
+      const previewCard = el("section", { class: "card gallery-detail-card" }, el("h3", {}, `Preview on ${episodeSummary.episodeName || "this episode"}`));
       if (selected) {
         previewCard.appendChild(el("p", { class: "gallery-detail-description" }, selected.description));
         const previewDoc = CTG.buildPreviewCanvas(selected, episodeSummary, styleSelection);
@@ -2959,16 +3093,8 @@
     }
 
     const actions = el("div", { class: "workspace-actions setup-actions" });
-    const back = el("button", { type: "button", class: "btn-secondary" }, "← Back to templates");
-    back.addEventListener("click", () => {
-      if (returnTo === "style") {
-        renderStyle(episodeSummary);
-      } else if (summary) {
-        renderWorkspace(episodeSummary);
-      } else {
-        renderSetup();
-      }
-    });
+    const back = el("button", { type: "button", class: "btn-secondary" }, returnTo === "library" ? "← Back to library" : "← Back");
+    back.addEventListener("click", () => galleryBackTarget(returnTo, episodeSummary));
     actions.appendChild(back);
     view.appendChild(actions);
     root.appendChild(view);
@@ -2983,7 +3109,7 @@
     if (!listing) {
       return;
     }
-    const episodeSummary = summary || ES.summarize(state);
+    const episodeSummary = galleryEpisodeSummary(summary);
     const result = CTG.applyListing(listing, episodeSummary, styleSelection);
     if (!result.ok) {
       return;
@@ -2997,8 +3123,21 @@
     }
     selectedGalleryListingId = listing.id;
     const returnTo = options && options.returnTo;
+    if (returnTo === "library") {
+      const draft = ES.createDraft();
+      draft.episodeName = "New episode from gallery";
+      state = draft;
+      workspaceSummaryCache = ES.summarize(draft);
+      setPageIntro("episode-setup");
+      renderStyle(workspaceSummaryCache);
+      return;
+    }
     if (returnTo === "style") {
       renderStyle(episodeSummary);
+    } else if (returnTo === "workspace" || workspaceSummaryCache) {
+      renderWorkspace(episodeSummary);
+    } else if (returnTo === "setup") {
+      renderSetup();
     } else if (summary) {
       renderWorkspace(episodeSummary);
     } else {
@@ -3306,6 +3445,10 @@
       templateStore = TM.saveTemplate(templateStore, template);
       activeTemplateId = template.id;
       persistTemplates();
+      if (CTG) {
+        renderGalleryPublish(template.id, summary, "workspace");
+        return;
+      }
       renderWorkspace(summary);
     });
     saveCard.appendChild(el("div", { class: "actions" }, saveButton));
@@ -3982,11 +4125,8 @@
 
     view.appendChild(layoutGrid);
 
-    if (TM) {
-      const saved = TM.listTemplates(templateStore);
-      if (saved.length) {
-        view.appendChild(renderSavedTemplatesCard(saved, summary, "style"));
-      }
+    if (TM || CTG) {
+      view.appendChild(renderCreatorTemplatesHub(summary, "style"));
     }
 
     // Actions

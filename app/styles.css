@@ -1425,6 +1425,57 @@ button.ghost:hover,
 
 
 /* Creator template gallery (#106) */
+.creator-templates-hub {
+  border-color: color-mix(in srgb, var(--brand) 24%, var(--line));
+  background: color-mix(in srgb, var(--brand) 4%, #fff);
+}
+
+.creator-templates-hub h2 {
+  margin-top: 0;
+}
+
+.creator-templates-hub-actions,
+.creator-gallery-screen-actions,
+.creator-gallery-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 8px;
+}
+
+.creator-templates-hub-meta {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin: 0 0 14px;
+}
+
+.creator-private-templates h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.creator-private-empty {
+  margin-bottom: 0;
+}
+
+.gallery-publish-picker-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #fcfcff;
+  cursor: pointer;
+}
+
+.gallery-publish-picker-row:hover {
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
+}
+
 .gallery-step .workspace-head {
   margin-bottom: 16px;
 }
