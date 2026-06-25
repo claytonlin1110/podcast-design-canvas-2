@@ -201,8 +201,8 @@ input[type="file"] {
 .speaker {
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 16px 18px;
-  margin-bottom: 14px;
+  padding: 22px 24px;
+  margin-bottom: 0;
   background: #fcfcff;
 }
 
@@ -210,7 +210,8 @@ input[type="file"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
+  gap: 12px;
 }
 
 .speaker-tag {
@@ -258,16 +259,29 @@ button:disabled {
   opacity: 0.55;
 }
 
-.primary {
+.primary,
+.btn-primary {
   background: var(--brand);
   color: var(--brand-ink);
   box-shadow: var(--shadow);
 }
 
-.ghost {
+.ghost,
+.btn-secondary {
   background: transparent;
   border-color: var(--line);
   color: var(--ink);
+}
+
+.btn-primary:hover:not(:disabled),
+.primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.btn-secondary:hover:not(:disabled),
+.ghost:hover:not(:disabled) {
+  background: rgba(108, 76, 255, 0.06);
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
 }
 
 .link-button {
@@ -1657,8 +1671,65 @@ button:disabled {
 .setup-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+/* Episode import / create-show polish (#77) */
+.setup-flow {
+  display: grid;
+  gap: 0;
+  max-width: 720px;
+}
+
+.setup-flow .card,
+.setup.setup-flow > .card,
+.setup.setup-flow > .setup-section {
+  margin-bottom: 24px;
+}
+
+.setup-section h2 {
+  margin-bottom: 10px;
+}
+
+.setup-section .hint {
+  margin-top: -4px;
+  margin-bottom: 16px;
+}
+
+.speakers-stack {
+  display: grid;
+  gap: 20px;
+  margin: 4px 0 18px;
+}
+
+.speaker .field {
+  margin-bottom: 18px;
+}
+
+.speaker .field:last-child {
+  margin-bottom: 0;
+}
+
+.speakers-add {
+  margin-top: 4px;
+}
+
+.new-show-card .hint {
+  margin-bottom: 0;
+}
+
+.setup-flow .workspace-actions.setup-actions {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.setup .setup-actions {
+  margin-top: 4px;
 }
 
 .brand-kit-line {
@@ -1910,6 +1981,63 @@ button:disabled {
   .publish-chapter-row,
   .publish-credit-row {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  main {
+    padding: 8px 16px 48px;
+  }
+
+  .topbar {
+    padding: 14px 16px;
+  }
+
+  .card {
+    padding: 18px 16px;
+    margin-bottom: 18px;
+  }
+
+  .setup-flow .card,
+  .setup.setup-flow > .card,
+  .setup.setup-flow > .setup-section {
+    margin-bottom: 20px;
+  }
+
+  .speaker {
+    padding: 18px 16px;
+  }
+
+  .speakers-stack {
+    gap: 16px;
+  }
+
+  .mode-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mode-option {
+    width: 100%;
+  }
+
+  .setup-actions,
+  .setup-flow .workspace-actions.setup-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .setup-actions .btn-primary,
+  .setup-actions .btn-secondary,
+  .setup-flow .workspace-actions .btn-primary,
+  .setup-flow .workspace-actions .btn-secondary {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .show-primary-step-actions .btn-primary {
+    width: 100%;
   }
 }
 

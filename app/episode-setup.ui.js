@@ -438,7 +438,7 @@
 
     const form = el(
       "div",
-      { class: "card" },
+      { class: "card setup-section new-show-card" },
       el("h2", {}, "Create new show"),
       el(
         "div",
@@ -482,8 +482,8 @@
       startEpisodeFromShow(show.id);
     });
 
-    const footer = el("div", { class: "workspace-actions" }, cancelBtn, saveBtn);
-    root.appendChild(el("div", { class: "workspace-root" }, form, footer));
+    const footer = el("div", { class: "workspace-actions setup-actions" }, cancelBtn, saveBtn);
+    root.appendChild(el("div", { class: "workspace-root setup-flow" }, form, footer));
   }
 
   function renderShowDetail(showId) {
@@ -802,7 +802,7 @@
     setStep("Step 1 of 8 · Set up episode");
     state.sourceMode = ES.normalizeMode(state.sourceMode);
 
-    const form = el("form", { class: "setup", novalidate: true });
+    const form = el("form", { class: "setup setup-flow", novalidate: true });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       onContinue();
@@ -854,7 +854,7 @@
 
     const detailsCard = el(
       "section",
-      { class: "card" },
+      { class: "card setup-section" },
       el("h2", {}, "Episode details"),
       field("Episode name", nameInput, "episodeName"),
     );
@@ -879,7 +879,7 @@
 
     const sourceCard = el(
       "section",
-      { class: "card" },
+      { class: "card setup-section" },
       el("h2", {}, "Recording source"),
       el("p", { class: "hint" }, "Bring in your recording, then assign each track to a speaker below."),
       el("div", { class: "mode-row" }, modeButtons),
@@ -907,12 +907,14 @@
     form.appendChild(sourceCard);
 
     // Speakers & sources
-    const speakersCard = el("section", { class: "card" }, el("h2", {}, "Speakers & sources"));
+    const speakersCard = el("section", { class: "card setup-section" }, el("h2", {}, "Speakers & sources"));
+    const speakersStack = el("div", { class: "speakers-stack" });
     state.speakers.forEach((speaker, index) => {
-      speakersCard.appendChild(renderSpeaker(speaker, index));
+      speakersStack.appendChild(renderSpeaker(speaker, index));
     });
+    speakersCard.appendChild(speakersStack);
 
-    const addButton = el("button", { type: "button", class: "ghost" }, "+ Add speaker source");
+    const addButton = el("button", { type: "button", class: "btn-secondary speakers-add" }, "+ Add speaker source");
     addButton.addEventListener("click", () => {
       state.speakers.push(ES.createSpeaker(nextRole()));
       renderSetup();
@@ -930,11 +932,11 @@
     form.appendChild(
       el(
         "div",
-        { class: "actions setup-actions" },
+        { class: "workspace-actions setup-actions" },
         activeShowId
-          ? el("button", { type: "button", class: "ghost", id: "setup-back-show" }, "← Back to show")
+          ? el("button", { type: "button", class: "btn-secondary", id: "setup-back-show" }, "← Back to show")
           : null,
-        el("button", { type: "submit", class: "primary" }, "Continue to audio polish →"),
+        el("button", { type: "submit", class: "btn-primary" }, "Continue to audio polish →"),
       ),
     );
 
