@@ -1,7 +1,7 @@
 "use strict";
 
 // Browser wiring for episode setup (#1), audio polish (#15), preset style (#4),
-// and canvas editor (#11).
+// canvas editor (#11), social context (#34), and export (#30).
 (function () {
   const ES = window.PdcEpisodeSetup;
   const STY = window.PdcEpisodeStyle;
@@ -11,6 +11,7 @@
   const TM = window.PdcShowTemplates;
   const VM = window.PdcVisualMoments;
   const EXP = window.PdcEpisodeExport;
+  const SC = window.PdcSocialContext;
   const root = document.getElementById("app");
   const stepPill = document.querySelector(".step-pill");
   if (!ES || !root) {
@@ -38,6 +39,8 @@
   let selectedMomentId = null;
   let exportJob = null;
   const MOMENTS_STORAGE_KEY = "pdc-visual-moments";
+  const CONTEXT_STORAGE_KEY = "pdc-social-context";
+  let contextReview = null;
 
   function safeLoadMoments() {
     try {
@@ -65,6 +68,42 @@
     if (!momentsBoard) {
       momentsBoard = VM.deserializeBoard(safeLoadMoments(), summary);
     }
+  }
+
+  function safeLoadContext() {
+    try {
+      return typeof localStorage !== "undefined" ? localStorage.getItem(CONTEXT_STORAGE_KEY) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function persistContext() {
+    if (!SC || typeof localStorage === "undefined" || !contextReview) {
+      return;
+    }
+    try {
+      localStorage.setItem(CONTEXT_STORAGE_KEY, SC.serializeReview(contextReview));
+    } catch (err) {
+      /* ignore quota errors */
+    }
+  }
+
+  function ensureContextReview(summary) {
+    if (!SC) {
+      return;
+    }
+    if (!contextReview) {
+      contextReview = SC.deserializeReview(safeLoadContext(), summary);
+    }
+  }
+
+  function applyContextToMomentsBoard() {
+    if (!SC || !VM || !momentsBoard || !SC.isReviewApproved(contextReview)) {
+      return;
+    }
+    momentsBoard = SC.applyContextToBoard(momentsBoard, contextReview);
+    persistMoments();
   }
 
   function safeLoadTemplates() {
@@ -182,7 +221,7 @@
 
   function renderSetup() {
     root.innerHTML = "";
-    setStep("Step 1 of 6 · Set up episode");
+    setStep("Step 1 of 7 · Set up episode");
     state.sourceMode = ES.normalizeMode(state.sourceMode);
 
     const form = el("form", { class: "setup", novalidate: true });
@@ -436,7 +475,13 @@
     showErrors = true;
     if (result.ok) {
       const summary = ES.summarize(state);
-      if (AP && !appliedAudioPolish) {
+      workspaceSummaryCache = summary;
+      ensureContextReview(summary);
+      if (SC && !SC.isReviewApproved(contextReview)) {
+        contextReview = SC.createReview(summary);
+        persistContext();
+        renderContextReview(summary);
+      } else if (AP && !appliedAudioPolish) {
         audioPolish = AP.createPolish(summary);
         renderAudioPolish(summary);
       } else if (STY && !appliedStyle) {
@@ -479,12 +524,125 @@
       appliedStyle: appliedStyle,
       templateName: templateName || "",
       momentsSummary: momentsSummary,
+      contextSummary: SC && contextReview ? SC.summarizeReview(contextReview) : null,
     };
   }
 
-  function renderWorkspace(summary) {
+  // ---- Social context review (#34) --------------------------------------------
+
+  function renderContextReview(summary) {
+    if (!SC) {
+      renderWorkspace(summary);
+      return;
+    }
+    ensureContextReview(summary);
+    if (!contextReview || contextReview.episodeName !== summary.episodeName) {
+      contextReview = SC.createReview(summary);
+    }
     root.innerHTML = "";
-    setStep("Step 1 of 6 · Episode workspace");
+    setStep("Step 2 of 7 · Review context");
+
+    const view = el("div", { class: "context-step" });
+    view.appendChild(
+      el(
+        "div",
+        { class: "workspace-head" },
+        el("p", { class: "eyebrow" }, "Social context"),
+        el("h2", {}, `Review context for ${summary.episodeName}`),
+        el(
+          "p",
+          { class: "hint" },
+          "We turned your social links into editable names, brands, topics, and spelling hints. Approve them so captions, titles, and callouts stay accurate.",
+        ),
+      ),
+    );
+
+    contextReview.speakers.forEach((speaker, index) => {
+      const card = el(
+        "section",
+        { class: "card context-speaker" },
+        el("h3", {}, speaker.role),
+        el("p", { class: "hint" }, speaker.socialCount
+          ? `${speaker.socialCount} social link${speaker.socialCount === 1 ? "" : "s"} from setup`
+          : "No social links — edit from the speaker name and episode title."),
+      );
+
+      const nameInput = el("input", {
+        id: `ctx-name-${index}`,
+        type: "text",
+        value: speaker.displayName,
+      });
+      nameInput.addEventListener("change", (e) => {
+        contextReview = SC.updateSpeakerReview(contextReview, index, { displayName: e.target.value });
+        persistContext();
+      });
+      card.appendChild(field("Display name", nameInput, null, "How this speaker should appear on screen."));
+
+      const brandInput = el("input", {
+        id: `ctx-brand-${index}`,
+        type: "text",
+        value: speaker.brand,
+      });
+      brandInput.addEventListener("change", (e) => {
+        contextReview = SC.updateSpeakerReview(contextReview, index, { brand: e.target.value });
+        persistContext();
+      });
+      card.appendChild(field("Brand", brandInput, null, "Show, company, or personal brand."));
+
+      const topicsInput = el("input", {
+        id: `ctx-topics-${index}`,
+        type: "text",
+        value: speaker.topics,
+      });
+      topicsInput.addEventListener("change", (e) => {
+        contextReview = SC.updateSpeakerReview(contextReview, index, { topics: e.target.value });
+        persistContext();
+      });
+      card.appendChild(field("Topics", topicsInput, null, "Comma-separated themes for titles and callouts."));
+
+      const hintsInput = el("input", {
+        id: `ctx-hints-${index}`,
+        type: "text",
+        value: speaker.spellingHints,
+      });
+      hintsInput.addEventListener("change", (e) => {
+        contextReview = SC.updateSpeakerReview(contextReview, index, { spellingHints: e.target.value });
+        persistContext();
+      });
+      card.appendChild(field("Spelling hints", hintsInput, null, "Alternate spellings to fix in generated text."));
+
+      view.appendChild(card);
+    });
+
+    const approveButton = el("button", { type: "button", class: "primary" }, "Approve context & continue →");
+    approveButton.addEventListener("click", () => {
+      contextReview = SC.approveReview(contextReview);
+      persistContext();
+      applyContextToMomentsBoard();
+      if (AP && !appliedAudioPolish) {
+        if (!audioPolish) {
+          audioPolish = AP.createPolish(summary);
+        }
+        renderAudioPolish(summary);
+      } else {
+        renderWorkspace(summary);
+      }
+    });
+    const back = el("button", { type: "button", class: "ghost" }, "← Back to setup");
+    back.addEventListener("click", () => {
+      showErrors = false;
+      renderSetup();
+    });
+    view.appendChild(el("div", { class: "actions" }, approveButton, back));
+
+    root.appendChild(view);
+    view.scrollIntoView({ block: "start" });
+  }
+
+  function renderWorkspace(summary) {
+    workspaceSummaryCache = summary;
+    root.innerHTML = "";
+    setStep("Step 1 of 7 · Episode workspace");
 
     const view = el("div", { class: "workspace" });
     view.appendChild(
@@ -520,6 +678,19 @@
       );
     }
     view.appendChild(context);
+
+    ensureContextReview(summary);
+    if (SC && contextReview && SC.isReviewApproved(contextReview)) {
+      const ctxSummary = SC.summarizeReview(contextReview);
+      const approvedCard = el("section", { class: "card context-summary" }, el("h3", {}, "Approved social context"));
+      ctxSummary.speakerLines.forEach((line) => {
+        approvedCard.appendChild(el("p", { class: "context-summary-line" }, line));
+      });
+      approvedCard.appendChild(
+        el("p", { class: "hint" }, "Names, brands, topics, and spelling hints feed captions, titles, callouts, and export."),
+      );
+      view.appendChild(approvedCard);
+    }
 
     // Sources & speakers
     const sources = el("section", { class: "card" }, el("h3", {}, "Sources & speakers"));
@@ -747,6 +918,16 @@
     if (visualAvailable) {
       actions.appendChild(visualButton);
     }
+    if (SC) {
+      ensureContextReview(summary);
+      const contextButton = el(
+        "button",
+        { type: "button", class: "ghost" },
+        SC.isReviewApproved(contextReview) ? "Edit social context →" : "Review social context →",
+      );
+      contextButton.addEventListener("click", () => renderContextReview(summary));
+      actions.appendChild(contextButton);
+    }
     if (exportAvailable && exportReady) {
       actions.appendChild(exportButton);
     }
@@ -785,7 +966,7 @@
 
   function renderExport(summary) {
     root.innerHTML = "";
-    setStep("Step 6 of 6 · Export & publish");
+    setStep("Step 7 of 7 · Export & publish");
     if (!EXP) {
       return;
     }
@@ -1149,7 +1330,7 @@
       canvasDoc = CE.createFromStyle(appliedStyle, summary, styleSelection);
     }
     root.innerHTML = "";
-    setStep("Step 4 of 6 · Canvas editor");
+    setStep("Step 5 of 7 · Canvas editor");
 
     const evaluation = CL.evaluateLayout(canvasDoc.layers);
     const view = el("div", { class: "canvas-step" });
@@ -1302,7 +1483,7 @@
       audioPolish = AP.createPolish(summary);
     }
     root.innerHTML = "";
-    setStep("Step 2 of 6 · Audio polish");
+    setStep("Step 3 of 7 · Audio polish");
 
     const view = el("div", { class: "audio-step" });
     view.appendChild(
@@ -1519,7 +1700,7 @@
   function renderVisualMoments(summary) {
     ensureMomentsBoard(summary);
     root.innerHTML = "";
-    setStep("Step 5 of 6 · Visual moments");
+    setStep("Step 6 of 7 · Visual moments");
 
     const list = VM.listMoments(momentsBoard);
     // Keep the selected moment valid; default to the first moment so a preview is shown.
@@ -1562,9 +1743,21 @@
       );
       button.addEventListener("click", () => {
         const defaultSeconds = VM.listMoments(momentsBoard).length * 30;
-        momentsBoard = VM.addMoment(momentsBoard, type.id, { time: defaultSeconds });
+        const hostRole = summary.speakers && summary.speakers[0] ? summary.speakers[0].role : "Host";
+        momentsBoard = VM.addMoment(momentsBoard, type.id, {
+          time: defaultSeconds,
+          speakerRole: hostRole,
+        });
         const updated = VM.listMoments(momentsBoard);
-        selectedMomentId = updated[updated.length - 1].id;
+        const last = updated[updated.length - 1];
+        if (SC && SC.isReviewApproved(contextReview) && SC.CONTEXT_TYPES.indexOf(last.type) >= 0) {
+          const enriched = SC.applyContextToMoment(last, contextReview);
+          momentsBoard = VM.updateMoment(momentsBoard, last.id, {
+            text: enriched.text,
+            speakerName: enriched.speakerName,
+          });
+        }
+        selectedMomentId = VM.listMoments(momentsBoard).slice(-1)[0].id;
         persistMoments();
         renderVisualMoments(summary);
       });
@@ -1697,7 +1890,7 @@
 
   function renderStyle(summary) {
     root.innerHTML = "";
-    setStep("Step 3 of 6 · Choose a style");
+    setStep("Step 4 of 7 · Choose a style");
     if (!styleSelection) {
       styleSelection = STY.createSelection();
     }

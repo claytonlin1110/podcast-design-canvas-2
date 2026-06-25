@@ -1200,6 +1200,21 @@ button:disabled {
   margin: 12px 0 0;
 }
 
+/* ---- Social context review (#34) ---- */
+.context-step .workspace-head .hint {
+  max-width: 56ch;
+}
+
+.context-speaker + .context-speaker {
+  margin-top: 0;
+}
+
+.context-summary-line {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /* ---- Export & publish (#30) ---- */
 .export-layout {
   display: grid;
