@@ -103,6 +103,50 @@
     return next;
   }
 
+  function speakerRolesInUse(speakers) {
+    const used = new Set();
+    (Array.isArray(speakers) ? speakers : []).forEach((entry) => {
+      const role = typeof entry === "string" ? trim(entry) : trim(entry && entry.role);
+      if (role) {
+        used.add(role);
+      }
+    });
+    return used;
+  }
+
+  // Pick the next unused role when a creator adds another speaker source. Host is
+  // assigned first; numbered guests fill the lowest open slot (Guest 1, Guest 2…)
+  // so removing a guest and adding again reuses that label instead of duplicating.
+  function nextAvailableSpeakerRole(speakers) {
+    const used = speakerRolesInUse(speakers);
+    if (!used.has("Host")) {
+      return "Host";
+    }
+    for (let guestNumber = 1; guestNumber <= 99; guestNumber += 1) {
+      const guestRole = `Guest ${guestNumber}`;
+      if (!used.has(guestRole)) {
+        return guestRole;
+      }
+    }
+    return "Guest 99";
+  }
+
+  function addSpeaker(speakers) {
+    const list = Array.isArray(speakers) ? speakers.slice() : [];
+    list.push(createSpeaker(nextAvailableSpeakerRole(list)));
+    return list;
+  }
+
+  function removeSpeaker(speakers, index) {
+    const list = Array.isArray(speakers) ? speakers.slice() : [];
+    const at = Number(index);
+    if (list.length <= 1 || !Number.isInteger(at) || at < 0 || at >= list.length) {
+      return list;
+    }
+    list.splice(at, 1);
+    return list;
+  }
+
   // A fresh episode draft. Seeded with Host / Guest 1 / Guest 2 so the creator starts
   // from sensible defaults instead of a blank list, matching the preset-first taste rule.
   function createDraft() {
@@ -247,6 +291,10 @@
     speakerBucketCueClass,
     placeholderFileName,
     attachPlaceholderFile,
+    speakerRolesInUse,
+    nextAvailableSpeakerRole,
+    addSpeaker,
+    removeSpeaker,
     summarize,
     validateDraft,
   };

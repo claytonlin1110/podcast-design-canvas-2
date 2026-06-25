@@ -584,15 +584,6 @@
     applySpeakerBucketCue(chip, role);
   }
 
-  function nextRole() {
-    const used = {};
-    state.speakers.forEach((s) => {
-      used[s.role] = true;
-    });
-    const free = ES.SPEAKER_BUCKETS.find((bucket) => !used[bucket]);
-    return free || `Guest ${state.speakers.length}`;
-  }
-
   function setPageIntro(mode) {
     const intro = document.querySelector(".intro");
     if (!intro) {
@@ -1875,7 +1866,7 @@
     const addButton = el("button", { type: "button", class: "btn-secondary setup-add-speaker-btn" }, "+ Add speaker source");
     addButton.addEventListener("click", () => {
       readSetupFormState();
-      state.speakers.push(ES.createSpeaker(nextRole()));
+      state.speakers = ES.addSpeaker(state.speakers);
       sanitizeSetupState();
       renderSetup();
     });
@@ -1954,7 +1945,7 @@
     removeButton.addEventListener("click", () => {
       if (state.speakers.length > 1) {
         readSetupFormState();
-        state.speakers.splice(index, 1);
+        state.speakers = ES.removeSpeaker(state.speakers, index);
         sanitizeSetupState();
         renderSetup();
       }
