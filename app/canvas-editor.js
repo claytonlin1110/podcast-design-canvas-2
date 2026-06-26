@@ -107,8 +107,23 @@
   }
 
   function updateLayers(doc, layers) {
+    const CL = layersApi();
+    const base = doc || createFromStyle({}, {}, {});
+    const next = cloneDoc(base);
+    const incoming = Array.isArray(layers) ? layers.slice() : [];
+    next.layers = CL && typeof CL.sanitizeLayerStack === "function"
+      ? CL.sanitizeLayerStack(base.layers, incoming)
+      : incoming;
+    return next;
+  }
+
+  function updateLayerLayout(doc, layerId, patch) {
+    const CL = layersApi();
     const next = cloneDoc(doc || createFromStyle({}, {}, {}));
-    next.layers = Array.isArray(layers) ? layers.slice() : [];
+    if (!CL || typeof CL.updateLayerLayout !== "function") {
+      return next;
+    }
+    next.layers = CL.updateLayerLayout(next.layers, layerId, patch);
     return next;
   }
 
@@ -148,6 +163,7 @@
     refreshSpeakerFrames,
     updateElement,
     updateLayers,
+    updateLayerLayout,
     summarize,
     validateForSave,
     cloneDoc,

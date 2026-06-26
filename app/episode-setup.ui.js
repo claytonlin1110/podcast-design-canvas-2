@@ -4149,9 +4149,26 @@
     const stage = el("div", { class: "canvas-stage", "aria-hidden": "true" });
     stage.style.background = doc.background || "#10131f";
 
+    function applyLayerLayout(node, layer) {
+      const layout = CL.ensureLayout(layer);
+      node.style.left = `${layout.x}%`;
+      node.style.top = `${layout.y}%`;
+      node.style.width = `${layout.w}%`;
+      node.style.height = `${layout.h}%`;
+      node.style.right = "auto";
+      node.style.bottom = "auto";
+      if (layer.locked) {
+        node.classList.add("is-locked");
+      }
+    }
+
     CL.visibleLayersForStage(doc.layers).forEach((layer) => {
       if (layer.type === "speaker") {
-        const frameWrap = el("div", { class: `canvas-speaker-frames stage-${doc.layoutId || "grid"}` });
+        const frameWrap = el("div", {
+          class: `canvas-speaker-frames stage-${doc.layoutId || "grid"}`,
+          "data-layer-id": layer.id,
+        });
+        applyLayerLayout(frameWrap, layer);
         (doc.speakerFrames || []).forEach((frame) => {
           const frameEl = el(
             "div",
@@ -4166,19 +4183,207 @@
         return;
       }
       if (layer.type === "title") {
-        stage.appendChild(el("div", { class: "canvas-obj canvas-obj-title canvas-title-live" }, doc.titleText));
+        const titleEl = el(
+          "div",
+          { class: "canvas-obj canvas-obj-title canvas-title-live", "data-layer-id": layer.id },
+          doc.titleText,
+        );
+        applyLayerLayout(titleEl, layer);
+        stage.appendChild(titleEl);
         return;
       }
       if (layer.type === "captions") {
-        stage.appendChild(
-          el("div", { class: "canvas-obj canvas-obj-captions canvas-caption-live" }, doc.captionText),
+        const captionEl = el(
+          "div",
+          { class: "canvas-obj canvas-obj-captions canvas-caption-live", "data-layer-id": layer.id },
+          doc.captionText,
         );
+        applyLayerLayout(captionEl, layer);
+        stage.appendChild(captionEl);
         return;
       }
-      const obj = el("div", { class: `canvas-obj canvas-obj-${layer.type}` }, shortLayerLabel(layer.type));
+      const obj = el(
+        "div",
+        { class: `canvas-obj canvas-obj-${layer.type}`, "data-layer-id": layer.id },
+        shortLayerLabel(layer.type),
+      );
+      applyLayerLayout(obj, layer);
       stage.appendChild(obj);
     });
     return stage;
+  }
+
+  function attachCanvasStageInteractions(stage, summary) {
+    if (!summary || !CE || !canvasDoc || !stage) {
+      return;
+    }
+
+    function commitLayout(layerId, patch) {
+      canvasDoc = CE.updateLayerLayout(canvasDoc, layerId, patch);
+      renderCanvasEditor(summary);
+    }
+
+    function layerAtPoint(clientX, clientY) {
+      const rect = stage.getBoundingClientRect();
+      const px = ((clientX - rect.left) / rect.width) * 100;
+      const py = ((clientY - rect.top) / rect.height) * 100;
+      const ordered = CL.visibleLayersForStage(canvasDoc.layers);
+      for (let i = 0; i < ordered.length; i += 1) {
+        const layer = ordered[i];
+        const layout = CL.ensureLayout(layer);
+        if (px >= layout.x && px < layout.x + layout.w && py >= layout.y && py < layout.y + layout.h) {
+          if (layer.locked || layer.type === "background" || layer.type === "safe-area") {
+            return null;
+          }
+          return layer;
+        }
+      }
+      return null;
+    }
+
+    const nodeById = new Map();
+    stage.querySelectorAll("[data-layer-id]").forEach((node) => {
+      const layerId = node.dataset.layerId;
+      const layer = (canvasDoc.layers || []).find((entry) => entry.id === layerId);
+      node.style.pointerEvents = "none";
+      if (!layer || layer.locked || layer.type === "background" || layer.type === "safe-area") {
+        return;
+      }
+      node.classList.add("canvas-obj-draggable");
+      nodeById.set(layerId, { node: node, layer: layer });
+
+      const handle = el("div", { class: "canvas-resize-handle", "aria-hidden": "true" });
+      handle.style.pointerEvents = "auto";
+      node.appendChild(handle);
+
+      let resizing = false;
+      let resizeStartX = 0;
+      let resizeStartY = 0;
+      let resizeLayout = null;
+
+      function stopResizeTracking() {
+        document.removeEventListener("mousemove", onResizeMove);
+        document.removeEventListener("mouseup", onResizeEnd);
+      }
+
+      function onResizeDown(e) {
+        resizing = true;
+        resizeStartX = e.clientX;
+        resizeStartY = e.clientY;
+        resizeLayout = CL.ensureLayout(layer);
+        document.addEventListener("mousemove", onResizeMove);
+        document.addEventListener("mouseup", onResizeEnd);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+
+      function onResizeMove(e) {
+        if (!resizing || !resizeLayout) {
+          return;
+        }
+        const rect = stage.getBoundingClientRect();
+        const dw = ((e.clientX - resizeStartX) / rect.width) * 100;
+        const dh = ((e.clientY - resizeStartY) / rect.height) * 100;
+        const nextW = Math.max(8, Math.min(100 - resizeLayout.x, resizeLayout.w + dw));
+        const nextH = Math.max(6, Math.min(100 - resizeLayout.y, resizeLayout.h + dh));
+        node.style.width = `${nextW}%`;
+        node.style.height = `${nextH}%`;
+        node.dataset.pendingW = String(nextW);
+        node.dataset.pendingH = String(nextH);
+      }
+
+      function onResizeEnd() {
+        if (!resizing) {
+          return;
+        }
+        resizing = false;
+        stopResizeTracking();
+        if (node.dataset.pendingW !== undefined) {
+          const patch = {
+            w: Number(node.dataset.pendingW),
+            h: Number(node.dataset.pendingH),
+          };
+          delete node.dataset.pendingW;
+          delete node.dataset.pendingH;
+          commitLayout(layerId, patch);
+        }
+      }
+
+      handle.addEventListener("mousedown", onResizeDown);
+      handle.addEventListener("pointerdown", onResizeDown);
+    });
+
+    let dragging = false;
+    let dragNode = null;
+    let dragLayerId = null;
+    let startX = 0;
+    let startY = 0;
+    let startLayout = null;
+
+    function stopDragTracking() {
+      document.removeEventListener("mousemove", onDragMove);
+      document.removeEventListener("mouseup", onDragEnd);
+    }
+
+    function onDragMove(e) {
+      if (!dragging || !dragNode || !startLayout) {
+        return;
+      }
+      const rect = stage.getBoundingClientRect();
+      const dx = ((e.clientX - startX) / rect.width) * 100;
+      const dy = ((e.clientY - startY) / rect.height) * 100;
+      const nextX = Math.max(0, Math.min(100 - startLayout.w, startLayout.x + dx));
+      const nextY = Math.max(0, Math.min(100 - startLayout.h, startLayout.y + dy));
+      dragNode.style.left = `${nextX}%`;
+      dragNode.style.top = `${nextY}%`;
+      dragNode.dataset.pendingX = String(nextX);
+      dragNode.dataset.pendingY = String(nextY);
+    }
+
+    function onDragEnd() {
+      if (!dragging || !dragNode) {
+        return;
+      }
+      dragging = false;
+      stopDragTracking();
+      if (dragNode.dataset.pendingX !== undefined) {
+        const patch = {
+          x: Number(dragNode.dataset.pendingX),
+          y: Number(dragNode.dataset.pendingY),
+        };
+        delete dragNode.dataset.pendingX;
+        delete dragNode.dataset.pendingY;
+        commitLayout(dragLayerId, patch);
+      }
+      dragNode = null;
+      dragLayerId = null;
+      startLayout = null;
+    }
+
+    function onStageDown(e) {
+      if (e.target.classList.contains("canvas-resize-handle")) {
+        return;
+      }
+      const layer = layerAtPoint(e.clientX, e.clientY);
+      if (!layer) {
+        return;
+      }
+      const entry = nodeById.get(layer.id);
+      if (!entry) {
+        return;
+      }
+      dragging = true;
+      dragNode = entry.node;
+      dragLayerId = layer.id;
+      startX = e.clientX;
+      startY = e.clientY;
+      startLayout = CL.ensureLayout(layer);
+      document.addEventListener("mousemove", onDragMove);
+      document.addEventListener("mouseup", onDragEnd);
+      e.preventDefault();
+    }
+
+    stage.addEventListener("mousedown", onStageDown);
   }
 
   function renderCanvasLayerRow(layer, index, summary) {
@@ -4334,7 +4539,9 @@
     grid.appendChild(controls);
 
     const previewCard = el("section", { class: "card" }, el("h3", {}, "Live preview"));
-    previewCard.appendChild(renderCanvasStage(canvasDoc));
+    const stage = renderCanvasStage(canvasDoc);
+    attachCanvasStageInteractions(stage, summary);
+    previewCard.appendChild(stage);
     previewCard.appendChild(
       el("p", { class: `canvas-status canvas-status-${evaluation.overall}` },
         evaluation.overall === "ready" ? "Layout ready to save" : "Review layout warnings before saving",

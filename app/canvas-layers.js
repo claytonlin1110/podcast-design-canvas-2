@@ -21,6 +21,37 @@
     return LAYER_TYPES[type] || { label: "Layer", swatch: "#5b5d77", brand: false };
   }
 
+  // Default stage layout (% of canvas) — matches app/styles.css preset positions.
+  const DEFAULT_LAYOUT = {
+    speaker: { x: 12, y: 16, w: 76, h: 62 },
+    captions: { x: 14, y: 77, w: 72, h: 14 },
+    "lower-thirds": { x: 8, y: 62, w: 42, h: 12 },
+    title: { x: 14, y: 10, w: 72, h: 18 },
+    broll: { x: 62, y: 30, w: 30, h: 30 },
+    background: { x: 0, y: 0, w: 100, h: 100 },
+    brand: { x: 72, y: 73, w: 22, h: 18 },
+    "safe-area": { x: 6, y: 6, w: 88, h: 88 },
+  };
+
+  function defaultLayoutFor(type) {
+    const base = DEFAULT_LAYOUT[type];
+    if (!base) {
+      return { x: 10, y: 10, w: 30, h: 20 };
+    }
+    return { x: base.x, y: base.y, w: base.w, h: base.h };
+  }
+
+  function ensureLayout(layer) {
+    const base = (layer && layer.layout) || defaultLayoutFor(layer && layer.type);
+    return { x: base.x, y: base.y, w: base.w, h: base.h };
+  }
+
+  function layoutsEqual(a, b) {
+    const la = a || {};
+    const lb = b || {};
+    return la.x === lb.x && la.y === lb.y && la.w === lb.w && la.h === lb.h;
+  }
+
   function createLayer(type, id, options) {
     const opts = options || {};
     const meta = getLayerType(type);
@@ -30,6 +61,7 @@
       visible: opts.visible !== false,
       locked: Boolean(opts.locked),
       brand: meta.brand,
+      layout: defaultLayoutFor(type),
     };
   }
 
@@ -111,8 +143,80 @@
 
   function addLayer(layers, type, id) {
     const list = Array.isArray(layers) ? layers.slice() : [];
-    list.unshift(createLayer(type, id));
+    let insertAt = 0;
+    while (insertAt < list.length && list[insertAt].locked) {
+      insertAt += 1;
+    }
+    list.splice(insertAt, 0, createLayer(type, id));
     return list;
+  }
+
+  function updateLayerLayout(layers, layerId, patch) {
+    if (!Array.isArray(layers)) {
+      return [];
+    }
+    const index = layerIndex(layers, layerId);
+    if (index < 0) {
+      return layers.slice();
+    }
+    if (layers[index].locked) {
+      return layers.slice();
+    }
+    const copy = layers.slice();
+    const layout = ensureLayout(copy[index]);
+    const next = Object.assign({}, layout, patch || {});
+    copy[index] = Object.assign({}, copy[index], { layout: next });
+    return copy;
+  }
+
+  function sanitizeLayerStack(previous, next) {
+    const prev = Array.isArray(previous) ? previous : [];
+    const raw = Array.isArray(next) ? next.map((layer) => Object.assign({}, layer)) : [];
+    if (!raw.length) {
+      return raw;
+    }
+
+    const nextById = new Map(raw.map((layer) => [layer.id, layer]));
+    const lockedSlots = [];
+    prev.forEach((layer, index) => {
+      if (!layer || !layer.locked) {
+        return;
+      }
+      const nextLayer = nextById.get(layer.id);
+      if (nextLayer && nextLayer.locked) {
+        lockedSlots.push({ index: index, id: layer.id, prevLayer: layer });
+      }
+    });
+
+    if (!lockedSlots.length) {
+      return raw.map((layer) => Object.assign({}, layer, { layout: ensureLayout(layer) }));
+    }
+
+    const lockedIds = new Set(lockedSlots.map((slot) => slot.id));
+    const unlockedFromNext = raw.filter((layer) => !lockedIds.has(layer.id));
+    const result = [];
+    let unlockedIdx = 0;
+    for (let i = 0; i < raw.length; i += 1) {
+      const slot = lockedSlots.find((entry) => entry.index === i);
+      if (slot) {
+        const nextLayer = nextById.get(slot.id) || slot.prevLayer;
+        result.push(Object.assign({}, slot.prevLayer, {
+          visible: nextLayer.visible,
+          locked: nextLayer.locked,
+          layout: ensureLayout(slot.prevLayer),
+        }));
+      } else if (unlockedIdx < unlockedFromNext.length) {
+        const layer = unlockedFromNext[unlockedIdx];
+        unlockedIdx += 1;
+        result.push(Object.assign({}, layer, { layout: ensureLayout(layer) }));
+      }
+    }
+    while (unlockedIdx < unlockedFromNext.length) {
+      const layer = unlockedFromNext[unlockedIdx];
+      unlockedIdx += 1;
+      result.push(Object.assign({}, layer, { layout: ensureLayout(layer) }));
+    }
+    return result;
   }
 
   function visibleLayersForStage(layers) {
@@ -168,7 +272,11 @@
 
   const api = {
     LAYER_TYPES,
+    DEFAULT_LAYOUT,
     getLayerType,
+    defaultLayoutFor,
+    ensureLayout,
+    layoutsEqual,
     createLayer,
     sampleLayers,
     layerIndex,
@@ -178,6 +286,8 @@
     toggleVisibility,
     removeLayer,
     addLayer,
+    updateLayerLayout,
+    sanitizeLayerStack,
     visibleLayersForStage,
     evaluateLayout,
   };

@@ -1435,6 +1435,42 @@ button.ghost:hover,
   padding: 4px;
 }
 
+.canvas-obj-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.canvas-obj-draggable:active {
+  cursor: grabbing;
+}
+
+.canvas-obj.is-locked {
+  cursor: not-allowed;
+  opacity: 0.92;
+}
+
+.canvas-resize-handle {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(26, 26, 46, 0.35);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.canvas-speaker-frames.canvas-obj-draggable {
+  cursor: grab;
+}
+
+.canvas-stage .canvas-obj-background,
+.canvas-stage .canvas-obj-safe-area {
+  pointer-events: none;
+}
+
 .canvas-speaker-frames {
   position: absolute;
   inset: 16% 12% 22% 12%;
